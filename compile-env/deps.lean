@@ -17,6 +17,14 @@ elaboration used on the way without leaving it in any term.
 /-- a private name as it is written, rather than as the environment mangles it -/
 def shown (n : Name) : Name := (privateToUserName? n).getD n
 
+/-- `String.dropRightWhile`, which Lean removed after 4.34 -/
+def dropRightWhile' (s : String) (p : Char → Bool) : String :=
+  String.ofList (s.toList.reverse.dropWhile p).reverse
+
+/-- `String.dropRight`, which Lean removed after 4.34 -/
+def dropRight' (s : String) (n : Nat) : String :=
+  String.ofList (s.toList.take (s.length - n))
+
 structure Found where
   defs : NameSet := {}
   uses : NameSet := {}
@@ -368,7 +376,7 @@ def evidence (text : String) (used tried : NameSet) : NameSet × NameSet := Id.r
       if heading == "[simp] used theorems" then used := used.insert name
       if heading == "[type_class] used instances" then tried := tried.insert name
     else if line.startsWith "[" && line.endsWith ":" then
-      heading := toString ((toString (line.takeWhile (· != '('))).dropRightWhile (· == ' '))
+      heading := dropRightWhile' (toString (line.takeWhile (· != '('))) (· == ' ')
     if line.startsWith "[Meta.isDefEq.hint] " && (line.splitOn " succeeded, applying").length > 1 then
       used := used.insert (spelled (toString (line.drop 20))).1
     -- what instance search applied, which simp and others can throw away with the rest of their
@@ -969,6 +977,11 @@ def unfoldedAway (env : Environment) (n : Name) : Bool :=
       | none => false
     | none => false
 
+/-- `grind`'s theorem-set extensions in the lean this is built with: `lia` got its own after 4.30 -/
+elab "grindExts%" : term => do
+  let names := [``Meta.Grind.grindExt, `Lean.Meta.Grind.liaExt].filter (← getEnv).contains
+  Term.elabTerm (← `([$(names.toArray.map fun n => (mkIdent n : Term)),*])) none
+
 /-- the constants the entries a command added to `grind`'s theorem sets are for, where they are for
 one -/
 def grindDecls (before env : Environment) : List (Option Name) := Id.run do
@@ -977,7 +990,7 @@ def grindDecls (before env : Environment) : List (Option Name) := Id.run do
     | .ematch t => match t.origin with | .decl n .. => some n | _ => none
     | .inj t => match t.origin with | .decl n .. => some n | _ => none
   let mut out := []
-  for ext in [Meta.Grind.grindExt, Meta.Grind.liaExt] do
+  for ext in (grindExts% : List Meta.Grind.Extension) do
     let a := (ext.ext.getState before).newEntries
     let b := (ext.ext.getState env).newEntries
     for e in b.take (b.length - a.length) do
@@ -1150,7 +1163,7 @@ def Book.renumbered (b : Book) (n : Name) : List Nat :=
     let digits := parts.getLast!
     if !b.auto.contains n || parts.length < 2 || digits.isEmpty || !digits.all Char.isDigit then []
     else
-      let base := toString (s.dropRight (digits.length + 1))
+      let base := dropRight' s (digits.length + 1)
       let taken := Name.str p base ::
         (List.range digits.toNat!).tail.map fun i => Name.str p s!"{base}_{i}"
       taken.filterMap b.exact.find?
@@ -1470,6 +1483,7 @@ unsafe def writeRefs (env : Environment) (refs : Array (Name × Reach × NonScal
   for ((_, r, v), x) in refs.zip vals do (r.ref env v).set x
 
 set_option maxHeartbeats 0 in
+set_option maxRecDepth 4096 in
 unsafe def loop (refs : Array (Name × Reach × NonScalar)) (root : Name) (header : Environment) (fileMap : FileMap) (out : IO.FS.Handle) (book : Book)
     (count : Nat) : FrontendM Nat := do
   let startPos := (← get).parserState.pos
@@ -1912,7 +1926,7 @@ unsafe def loop (refs : Array (Name × Reach × NonScalar)) (root : Name) (heade
   let madeHere (d : Name) := defs.contains d &&
     !writtenIds.toList.any (·.isSuffixOf (shown d))
   let ownGrind := (grindDecls before env).all (·.any madeHere)
-  let grinds (n : Name) := n == ``Meta.Grind.grindExt || n == ``Meta.Grind.liaExt
+  let grinds (n : Name) := n == ``Meta.Grind.grindExt || n == `Lean.Meta.Grind.liaExt
   let unaccounted := if generated then #[] else changes.filter fun n =>
     !accounted.contains n.toString && !observable.contains n.toString && !cache n &&
       !(grinds n && ownGrind) &&
@@ -1988,7 +2002,7 @@ unsafe def loop (refs : Array (Name × Reach × NonScalar)) (root : Name) (heade
   let runner := [`eval, `evalBang, `runCmd, `runElab, `runMeta, `runTac, `nativeDecide]
   let runs := (kindNodes stx).any (fun (k, _) => runner.contains (k.componentsRev.headD .anonymous)) ||
     written.toList.any (fun k => runner.contains (k.componentsRev.headD .anonymous)) ||
-    [``Lean.reduceBool, ``Lean.reduceNat, ``Lean.ofReduceBool, ``Lean.ofReduceNat].any used.contains ||
+    [`Lean.reduceBool, `Lean.reduceNat, `Lean.ofReduceBool, `Lean.ofReduceNat].any used.contains ||
     used.toList.any fun n => (book.owner n).isSome && effectful env n &&
       (!found.named.contains n || written.contains n)
   -- and what it runs may read anything outside the environment, written by any command before it

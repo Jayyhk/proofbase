@@ -52,7 +52,7 @@ const COLUMNS = [
   ...AXIOM_COLUMNS.map((axiom) => axiom.key),
 ]
 
-// strip the toolchain prefix for display: "leanprover/lean4:v4.33.0" -> "4.33.0"
+// strip the toolchain prefix for display: "leanprover/lean4:v4.36.0" -> "4.36.0"
 function leanVersion(version: string): string {
   return version ? version.replace(/^leanprover\/lean4:v?/, '') : ''
 }
