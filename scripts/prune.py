@@ -263,6 +263,7 @@ extra = [min(rows[k]["defines"], key=len) if rows[k]["defines"] else f"line {row
          and k not in forced]
 print(f"  verified: compiles, proves the same {root} without sorry, {1 + len(extra)} root"
       + ("" if not extra else "s: " + ", ".join(extra[:5])))
+print(f"  axioms: [{', '.join(result['axioms'])}]")
 unknown = sorted({e for k in kept for e in rows[k]["unaccounted"]})
 if unknown:
     print(f"  kept whatever adds to what lean records no use of: {', '.join(unknown)}")
