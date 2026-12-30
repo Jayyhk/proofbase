@@ -33,7 +33,11 @@ if root is None:
     root = f"Erdos{named.group(1)}.erdos_{named.group(1)}"
 
 
+said_last = ""  # what the last run printed besides its json, as the errors a check found
+
+
 def lean(file, mode):
+    global said_last
     handle, name = tempfile.mkstemp(suffix=".json")
     os.close(handle)
     out = Path(name)
@@ -42,8 +46,9 @@ def lean(file, mode):
         text = out.read_text(encoding="utf-8")
     finally:
         out.unlink(missing_ok=True)
+    said_last = "\n".join(l for l in done.stderr.splitlines() if not l.startswith("trace:")).strip()
     if done.returncode != 0 or not text.strip():
-        said = (done.stderr.strip() or done.stdout.strip())[-300:]
+        said = (done.stderr.strip() or done.stdout.strip())[-4000:]  # a crash's backtrace runs to dozens of frames
         sys.exit(f"lean stopped before the end of {file.name} (exit {done.returncode}): {said}")
     return [json.loads(line) for line in text.split("\n") if line.strip()]
 
@@ -69,6 +74,13 @@ for x, r in enumerate(rows):
     if r["divergent"]:
         needs[x] |= set(range(x))
 role = [r["role"] for r in rows]
+# An erasure (`attribute [-instance] X`, `attribute [-simp] X`) changes how every later command in its scope
+# elaborates without any of them "using" it, so nothing pulls it in. Dropping one made a pruned file synthesize
+# a different instance (erdos-lean 1202: FunLike.toDecidableEq instead of the file's own Decidable instance;
+# refused by the check below). The original had them all, so keeping them can't change what anything means.
+for k, r in enumerate(rows):
+    if re.match(r"\s*attribute\s*\[\s*-", lines[r["start"] - 1]):
+        role[k] = "keep"
 
 
 def observe():
@@ -247,6 +259,9 @@ try:
     if result["errors"] or result["statement"] != original["statement"]:
         what = (f"the result has {result['errors']} errors" if result["errors"]
                 else f"{root} no longer states the same thing in the result")
+        if result["errors"] and said_last:
+            # the check prints the first errors it found, with lines in the candidate, not the file
+            print(said_last[-3000:])
         sys.exit(f"  refusing to prune: {what}, {path.name} is left as it was")
     if "sorryAx" in result["axioms"]:
         sys.exit(f"  refusing to prune: {root} rests on sorry in the result, "
