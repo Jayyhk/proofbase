@@ -60,7 +60,8 @@ lines = [line.rstrip("\r") for line in stored.split("\n")]
 rows = [r for r in rows if not r["kind"].endswith(".eoi")]
 broken = sum(r["errors"] for r in rows)
 if broken:
-    sys.exit(f"{path.name} has {broken} errors as it stands, so there is nothing sound to prune")
+    where = ", ".join(f"line {r['start']}" for r in rows if r["errors"])[:2000]
+    sys.exit(f"{path.name} has {broken} errors as it stands, so there is nothing sound to prune (in the commands at {where})")
 if original["statement"] is None:
     sys.exit(f"{root} is not defined in {path.name}")
 if "sorryAx" in original["axioms"]:
